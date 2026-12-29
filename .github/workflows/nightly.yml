@@ -1,0 +1,57 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: '0 19 * * *'   # 2 giờ sáng giờ Việt Nam
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Số giây gây lỗi mỗi bài
+        default: '180'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+
+jobs:
+  jepsen:
+    name: ${{ matrix.group }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false     # một nhóm hỏng thì các nhóm khác vẫn chạy tiếp
+      matrix:
+        group: [REG, CHK, SET, TXN, LCK, WAT, OPS]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Dựng cụm etcd 5 node
+        run: |
+          docker compose build
+          docker compose up -d --wait
+          docker compose exec -T control lein deps
+
+      - name: Chạy nhóm ${{ matrix.group }}
+        shell: pwsh
+        env:
+          GROUP: ${{ matrix.group }}
+          SECONDS_PER_TEST: ${{ inputs.seconds || '180' }}
+        run: ./scripts/run-tests.ps1 -Only $env:GROUP -Seconds $env:SECONDS_PER_TEST
+
+      - name: Bảng tổng hợp
+        if: ${{ !cancelled() }}
+        run: docker compose exec -T control lein run -m clojure.main bao-cao.clj >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Nén kết quả
+        if: ${{ !cancelled() }}
+        run: sudo tar czf results.tgz logs test/store || true
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: jepsen-${{ matrix.group }}
+          path: results.tgz
+          retention-days: 14
+          if-no-files-found: ignore

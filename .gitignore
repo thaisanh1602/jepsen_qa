@@ -1,0 +1,4 @@
+store/
+target/
+logs/
+.lein-failures

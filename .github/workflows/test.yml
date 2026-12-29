@@ -1,0 +1,48 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  jepsen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Dựng cụm etcd 5 node
+        run: |
+          docker compose build
+          docker compose up -d --wait
+          docker compose exec -T control lein deps
+
+      - name: Test đơn vị
+        run: docker compose exec -T control lein test
+
+      # REG-05 là bài kiểm tra ngược: script báo lỗi nếu Jepsen KHÔNG tìm thấy dữ liệu cũ
+      - name: Đọc chuẩn phải đúng, đọc tại chỗ phải bị bắt lỗi
+        shell: pwsh
+        run: ./scripts/run-tests.ps1 -Only REG-02,REG-05 -Seconds 60
+
+      # Tên thư mục kết quả có dấu hai chấm, GitHub không nhận, nên phải nén lại trước
+      - name: Nén kết quả
+        if: ${{ !cancelled() }}
+        run: sudo tar czf results.tgz logs test/store || true
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: jepsen-results
+          path: results.tgz
+          retention-days: 14
+          if-no-files-found: ignore

@@ -1,0 +1,29 @@
+name: jepsen-etcd-lab
+x-node: &node
+  image: jepsen-lab-node
+  pull_policy: missing
+  cap_add: [NET_ADMIN]
+  init: true
+  volumes: ["keys:/keys:ro"]
+services:
+  n1: { <<: *node, hostname: n1, build: ./node }
+  n2: { <<: *node, hostname: n2 }
+  n3: { <<: *node, hostname: n3 }
+  n4: { <<: *node, hostname: n4 }
+  n5: { <<: *node, hostname: n5 }
+  control:
+    build: ./control
+    working_dir: /test
+    command: sh -c 'test -f /root/.ssh/id_ed25519 || ssh-keygen -q -t ed25519 -N "" -f /root/.ssh/id_ed25519; exec sleep infinity'
+    init: true
+    mem_limit: 2g
+    cpus: 3
+    environment: { LANG: C.UTF-8 }
+    volumes:
+      - ./test:/test
+      - m2:/root/.m2
+      - keys:/root/.ssh
+    ports: ["127.0.0.1:8480:8080"]
+volumes:
+  keys:
+  m2:
