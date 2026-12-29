@@ -3,22 +3,23 @@
 param(
     [int]$Seconds = 30,
     [int]$Times = 1,
-    [string]$Only = ''      # mã bài, hoặc cả nhóm: REG, CHK, SET, TXN, LCK, WAT, OPS
+    [string[]]$Only = @()      # mã bài, hoặc cả nhóm: REG, CHK, SET, TXN, LCK, WAT, OPS
 )
 [Console]::OutputEncoding = [Text.Encoding]::UTF8   # đọc đúng chữ có dấu từ Docker
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
-# Mã thoát của Jepsen: 0 = dữ liệu đúng, 1 = tìm thấy sai, 2 = chưa đủ để kết luận, 255 = test bị hỏng
+# Mã thoát của Jepsen: 0 = dữ liệu đúng, 1 = tìm thấy sai, 2 = chưa đủ để kết luận, 255 = test bị hỏng.
+# Reason là dòng phải có trong kết quả, để chắc rằng bài test báo sai vì đúng lý do:
+# lệnh không chạy được cũng trả về mã 1.
 $cases = @(
     @{ Id = 'REG-01'; Name = 'Đọc chuẩn, không gây lỗi';     Expect = 0; Options = @('--faults', 'none') }
     @{ Id = 'REG-02'; Name = 'Đọc chuẩn, cắt mạng';          Expect = 0; Options = @('--faults', 'partition') }
     @{ Id = 'REG-03'; Name = 'Đọc chuẩn, giết và treo node'; Expect = 0; Options = @('--faults', 'kill,pause') }
     @{ Id = 'REG-04'; Name = 'Đọc chuẩn, trộn mọi loại lỗi'; Expect = 0; Options = @('--faults', 'partition,kill,pause') }
-    @{ Id = 'REG-05'; Name = 'Đọc tại chỗ, cắt mạng';        Expect = 1; Options = @('--faults', 'partition', '--serializable') }
+    @{ Id = 'REG-05'; Name = 'Đọc tại chỗ, cắt mạng';        Expect = 1; Options = @('--faults', 'partition', '--serializable'); Reason = ':failures \[\d' }
     @{ Id = 'REG-06'; Name = 'Cắt trưởng nhóm';              Expect = 0; Options = @('--faults', 'leader') }
 
-    # Nhóm CHK: cố ý cài lỗi vào bài test. Reason là dòng phải có trong kết quả,
-    # để chắc rằng bài test báo sai vì đúng lý do.
+    # Nhóm CHK: cố ý cài lỗi vào bài test
     @{ Id = 'CHK-00'; Name = 'Đối chứng: treo quá nửa, code đúng'; Expect = 0; Options = @('--faults', 'stall', '--time-limit', '60', '--ops-per-key', '40') }
     @{ Id = 'CHK-01'; Name = 'Hết giờ mà ghi là :ok';              Expect = 1; Options = @('--faults', 'partition', '--bug', 'timeout-ok'); Reason = ':failures \[\d' }
     @{ Id = 'CHK-02'; Name = 'Hết giờ mà ghi là :fail';            Expect = 1; Options = @('--faults', 'stall', '--time-limit', '60', '--ops-per-key', '40', '--bug', 'timeout-fail'); Reason = ':failures \[\d' }
@@ -53,7 +54,7 @@ $cases = @(
     @{ Id = 'OPS-01'; Name = 'Bớt và thêm node';              Expect = 0; Options = @('--faults', 'member', '--time-limit', '60') }
     @{ Id = 'OPS-02'; Name = 'Nén lịch sử';                   Expect = 0; Options = @('--faults', 'compact') }
 )
-$wanted = @($Only -split ',' | Where-Object { $_ })
+$wanted = @(($Only -join ',') -split ',' | Where-Object { $_ })
 $unknown = @($wanted | Where-Object { $w = $_; -not ($cases.Id | Where-Object { $_ -like "$w*" }) })
 if ($unknown) { Write-Host "Không có bài: $($unknown -join ', ')"; exit 2 }
 
